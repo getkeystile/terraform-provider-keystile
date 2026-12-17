@@ -154,6 +154,9 @@ func TestNormalizePath(t *testing.T) {
 		"/bad%zz":     "/bad%zz",
 		"/end%4":      "/end%4",
 		"/%e3%81%82/": "/%E3%81%82/",
+		// A stray % stays, and the server does the same: the characters
+		// after it can make an encoding that a second pass would decode.
+		"/%7%41": "/%7A",
 	} {
 		if got := normalizePath(in); got != want {
 			t.Errorf("normalizePath(%q) = %q, want %q", in, got, want)
