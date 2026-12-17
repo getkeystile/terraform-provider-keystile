@@ -45,15 +45,18 @@ func FuzzSplitID(f *testing.F) {
 }
 
 // FuzzNormalizePath checks the provider's copy of the server's normalization
-// of path prefixes: it never makes a path longer, and on a well-encoded path
-// it keeps what the path decodes to, is idempotent, and leaves no
-// percent-encoding of an unreserved character and no lower-case hex digit. A
-// stray % is kept as it is, as the server does, so "%7%41" becomes "%7A",
-// which a second pass makes "z": the properties hold only without one.
+// of path prefixes. On every input it never makes a path longer, is
+// idempotent, and keeps whether the path is well formed (every % followed by
+// two hex digits), which the validator of path_prefix requires. A path that
+// is not well formed is returned as it is, as the server does, so that
+// decoding around a stray % cannot make a new encoding ("%7%41" stays). On a
+// well-formed path it keeps what the path decodes to, and leaves no
+// percent-encoding of an unreserved character and no lower-case hex digit.
 func FuzzNormalizePath(f *testing.F) {
 	for _, p := range []string{
 		"/v1/", "/%7euser/", "/a%2fb", "/%41%42", "/bad%zz", "/end%4", "/end%", "%",
 		"/%e3%81%82/", "/%2541", "/%%41", "/repos/%7Bowner%7D/", "/a b/", "/%7%41",
+		"/%6%31dmin", "%%%41%41",
 	} {
 		f.Add(p)
 	}
@@ -62,26 +65,32 @@ func FuzzNormalizePath(f *testing.F) {
 		if len(n) > len(p) {
 			t.Fatalf("normalizePath(%q) = %q is longer", p, n)
 		}
+		if again := normalizePath(n); again != n {
+			t.Fatalf("normalizePath is not idempotent: %q -> %q -> %q", p, n, again)
+		}
+		if wellFormedPath(n) != wellFormedPath(p) {
+			t.Fatalf("normalizePath(%q) = %q changes whether it is well formed", p, n)
+		}
+		if !wellFormedPath(p) {
+			if n != p {
+				t.Fatalf("normalizePath(%q) = %q changes a path that is not well formed", p, n)
+			}
+			return
+		}
 		want, err := url.PathUnescape(p)
 		if err != nil {
-			return
+			t.Fatalf("url.PathUnescape(%q) refuses a well-formed path: %v", p, err)
 		}
 		got, err := url.PathUnescape(n)
 		if err != nil || got != want {
 			t.Fatalf("normalizePath(%q) = %q decodes to %q (%v), want %q", p, n, got, err, want)
 		}
-		if again := normalizePath(n); again != n {
-			t.Fatalf("normalizePath is not idempotent: %q -> %q -> %q", p, n, again)
-		}
-		for i := 0; i+2 < len(n); i++ {
+		for i := 0; i < len(n); i++ {
 			if n[i] != '%' {
 				continue
 			}
-			h, okh := hexValue(n[i+1])
-			l, okl := hexValue(n[i+2])
-			if !okh || !okl {
-				continue
-			}
+			h, _ := hexValue(n[i+1])
+			l, _ := hexValue(n[i+2])
 			if isUnreserved(byte(h*16 + l)) {
 				t.Fatalf("normalizePath(%q) = %q keeps an encoded unreserved character at %d", p, n, i)
 			}
