@@ -246,10 +246,36 @@ func authState(a client.Auth) authModel {
 	return m
 }
 
+// wellFormedPath reports whether every % of s is followed by two hex digits
+// (RFC 3986, section 2.1). The server refuses a path prefix that is not.
+func wellFormedPath(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] != '%' {
+			continue
+		}
+		if i+2 >= len(s) {
+			return false
+		}
+		if _, ok := hexValue(s[i+1]); !ok {
+			return false
+		}
+		if _, ok := hexValue(s[i+2]); !ok {
+			return false
+		}
+		i += 2
+	}
+	return true
+}
+
 // normalizePath is the server's normalization of a path prefix: it decodes
 // percent-encoded unreserved characters and puts the hex digits of the other
-// percent-encodings in upper case.
+// percent-encodings in upper case. A path that is not well formed is
+// returned as it is, as the server does, so that normalizing twice changes
+// nothing: decoding around a stray % could make a new encoding.
 func normalizePath(s string) string {
+	if !wellFormedPath(s) {
+		return s
+	}
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {
 		if s[i] == '%' && i+2 < len(s) {

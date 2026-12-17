@@ -61,6 +61,7 @@ func (r *serviceResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 			"path_prefix": schema.StringAttribute{
 				Description: "Only paths that start with it, such as /v1/; any path if unset.",
 				Optional:    true,
+				Validators:  []validator.String{wellFormedPercent{}},
 			},
 			"enabled": schema.BoolAttribute{
 				Description: "A disabled service denies its requests. Defaults to true.",

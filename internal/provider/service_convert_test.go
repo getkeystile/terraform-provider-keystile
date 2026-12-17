@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/path"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/getkeystile/keystile/terraform-provider-keystile/internal/client"
@@ -154,13 +156,45 @@ func TestNormalizePath(t *testing.T) {
 		"/bad%zz":     "/bad%zz",
 		"/end%4":      "/end%4",
 		"/%e3%81%82/": "/%E3%81%82/",
-		// A stray % stays, and the server does the same: the characters
-		// after it can make an encoding that a second pass would decode.
-		"/%7%41": "/%7A",
+		// A stray % pins the case that fuzzing found: %41 would make %7A,
+		// which a second pass would decode again. Around a stray %, nothing
+		// is decoded, as on the server, which refuses such a prefix.
+		"/%7%41":         "/%7%41",
+		"/a/%2%45%2%45/": "/a/%2%45%2%45/",
+		"/bad%zz%41":     "/bad%zz%41",
 	} {
 		if got := normalizePath(in); got != want {
 			t.Errorf("normalizePath(%q) = %q, want %q", in, got, want)
 		}
+		if again := normalizePath(want); again != want {
+			t.Errorf("normalizePath(%q) = %q, not idempotent", want, again)
+		}
+	}
+}
+
+func TestWellFormedPercent(t *testing.T) {
+	for in, want := range map[string]bool{
+		"/v1/":           true,
+		"/a%2fb":         true,
+		"/a%25":          true,
+		"/bad%zz":        false,
+		"/end%4":         false,
+		"/end%":          false,
+		"/%7%41":         false,
+		"/a/%2%45%2%45/": false,
+	} {
+		var resp validator.StringResponse
+		wellFormedPercent{}.ValidateString(context.Background(),
+			validator.StringRequest{Path: path.Root("path_prefix"), ConfigValue: types.StringValue(in)}, &resp)
+		if got := !resp.Diagnostics.HasError(); got != want {
+			t.Errorf("%q: valid %v, want %v", in, got, want)
+		}
+	}
+	var resp validator.StringResponse
+	wellFormedPercent{}.ValidateString(context.Background(),
+		validator.StringRequest{Path: path.Root("path_prefix"), ConfigValue: types.StringNull()}, &resp)
+	if resp.Diagnostics.HasError() {
+		t.Errorf("null: %v", resp.Diagnostics)
 	}
 }
 

@@ -71,3 +71,23 @@ func (o oneOf) ValidateString(_ context.Context, req validator.StringRequest, re
 	resp.Diagnostics.AddAttributeError(req.Path, "Invalid value",
 		fmt.Sprintf("%q is not %s.", v, o.Description(context.Background())))
 }
+
+// wellFormedPercent validates that every % of a string is followed by two
+// hex digits, as the server requires of a path prefix.
+type wellFormedPercent struct{}
+
+func (wellFormedPercent) Description(_ context.Context) string {
+	return "every % followed by two hex digits; write a % as %25"
+}
+
+func (v wellFormedPercent) MarkdownDescription(c context.Context) string { return v.Description(c) }
+
+func (v wellFormedPercent) ValidateString(_ context.Context, req validator.StringRequest, resp *validator.StringResponse) {
+	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
+		return
+	}
+	if p := req.ConfigValue.ValueString(); !wellFormedPath(p) {
+		resp.Diagnostics.AddAttributeError(req.Path, "Invalid path prefix",
+			fmt.Sprintf("%q has a %% that two hex digits do not follow; write a %% as %%25.", p))
+	}
+}
