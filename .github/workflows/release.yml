@@ -25,10 +25,12 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
+      # Not go.mod, whose go line is the oldest Go that the provider takes:
+      # the binaries hold the standard library of the Go that builds them.
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go.mod
+          go-version-file: .go-version
           cache: false
 
       - name: Import the signing key
